@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reddit Catch</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: 'Press Start 2P', monospace;
+        }
+        
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        #score-display {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ff88;
+            font-size: 16px;
+            text-shadow: 0 0 10px #00ff88;
+        }
+        
+        #lives-display {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #ff4757;
+            font-size: 16px;
+            text-shadow: 0 0 10px #ff4757;
+        }
+        
+        #level-display {
+            position: absolute;
+            top: 50px;
+            left: 20px;
+            color: #ffd700;
+            font-size: 12px;
+            text-shadow: 0 0 10px #ffd700;
+        }
+        
+        #start-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(10, 10, 15, 0.95);
+            pointer-events: auto;
+        }
+        
+        #game-over-screen {
+            display: none;
+        }
+        
+        h1 {
+            color: #ff6b6b;
+            font-size: 32px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px #ff6b6b, 0 0 40px #ff6b6b;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        
+        .subtitle {
+            color: #aaa;
+            font-size: 12px;
+            margin-bottom: 40px;
+            text-align: center;
+            line-height: 2;
+        }
+        
+        .btn {
+            background: linear-gradient(180deg, #00ff88 0%, #00cc6a 100%);
+            border: none;
+            padding: 20px 40px;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 14px;
+            color: #0a0a0f;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.5);
+        }
+        
+        .btn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 40px rgba(0, 255, 136, 0.8);
+        }
+        
+        .final-score {
+            color: #ffd700;
+            font-size: 24px;
+            margin: 20px 0;
+        }
+        
+        #view-source {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            color: #444;
+            font-size: 8px;
+            text-decoration: none;
+            pointer-events: auto;
+        }
+        
+        #view-source:hover {
+            color: #666;
+        }
+        
+        #combo-display {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff00ff;
+            font-size: 24px;
+            opacity: 0;
+            text-shadow: 0 0 20px #ff00ff;
+            transition: opacity 0.3s;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    
+    <div id="ui-overlay">
+        <div id="score-display">SCORE: 0</div>
+        <div id="lives-display">❤❤❤</div>
+        <div id="level-display">LEVEL: 1</div>
+        <div id="combo-display"></div>
+        
+        <div id="start-screen">
+            <h1>REDDIT CATCH</h1>
+            <p class="subtitle">Catch the trending posts!<br>Don't let them hit the ground!<br>Use LEFT/RIGHT or A/D to move</p>
+            <button class="btn" id="start-btn">START GAME</button>
+        </div>
+        
+        <div id="game-over-screen">
+            <h1>GAME OVER</h1>
+            <p class="final-score" id="final-score">SCORE: 0</p>
+            <button class="btn" id="restart-btn">PLAY AGAIN</button>
+        </div>
+        
+        <a id="view-source" href="https://github.com/nishivector/reddit-catch" target="_blank">View Source</a>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+        import * as Tone from 'https://cdn.jsdelivr.net/npm/tone@14.8.49/+esm';
+
+        // Game state
+        let gameRunning = false;
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let combo = 0;
+        let spawnRate = 2000;
+        let fallSpeed = 0.03;
+        let difficultyTimer = null;
+        
+        // Three.js setup
+        const container = document.getElementById('game-container');
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+        
+        // Colors
+        const colors = {
+            background: 0x0a0a1a,
+            player: 0x00ff88,
+            post: [0xff6b6b, 0x4ecdc4, 0xffe66d, 0x95e1d3, 0xf38181, 0xaa96da],
+            particle: 0xffd700
+        };
+        
+        // Scene setup
+        scene.background = new THREE.Color(colors.background);
+        scene.fog = new THREE.Fog(colors.background, 10, 50);
+        
+        // Camera
+        camera.position.z = 15;
+        camera.position.y = 2;
+        
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
+        scene.add(ambientLight);
+        
+        const pointLight = new THREE.PointLight(0x00ff88, 1, 100);
+        pointLight.position.set(0, 10, 10);
+        scene.add(pointLight);
+        
+        const pointLight2 = new THREE.PointLight(0xff6b6b, 0.5, 100);
+        pointLight2.position.set(-10, 5, 5);
+        scene.add(pointLight2);
+        
+        // Floor grid
+        const gridHelper = new THREE.GridHelper(30, 30, 0x222233, 0x111122);
+        gridHelper.position.y = -5;
+        scene.add(gridHelper);
+        
+        // Player (basket/catcher)
+        const playerGeometry = new THREE.BoxGeometry(3, 0.5, 2);
+        const playerMaterial = new THREE.MeshPhongMaterial({ 
+            color: colors.player,
+            emissive: colors.player,
+            emissiveIntensity: 0.3
+        });
+        const player = new THREE.Mesh(playerGeometry, playerMaterial);
+        player.position.y = -4;
+        player.position.z = 0;
+        scene.add(player);
+        
+        // Player glow
+        const glowGeometry = new THREE.BoxGeometry(3.5, 0.8, 2.5);
+        const glowMaterial = new THREE.MeshBasicMaterial({ 
+            color: colors.player, 
+            transparent: true, 
+            opacity: 0.2 
+        });
+        const playerGlow = new THREE.Mesh(glowGeometry, glowMaterial);
+        player.add(playerGlow);
+        
+        // Falling posts array
+        let fallingPosts = [];
+        let particles = [];
+        
+        // Reddit posts data
+        const redditPosts = [
+            { title: "Constitutional Amendment", subreddit: "r/law" },
+            { title: "Did anyone buy a ring?", subreddit: "r/Millennials" },
+            { title: "Michael Jordan at Daytona", subreddit: "r/UnderReportedNews" },
+            { title: "Fanart for a kid", subreddit: "r/illinois" },
+            { title: "Tea chugging", subreddit: "r/SipsTea" },
+            { title: "Woody Harrelson warning", subreddit: "r/Fauxmoi" },
+            { title: "Trending now!", subreddit: "r/popular" },
+            { title: "Breaking news", subreddit: "r/news" },
+            { title: "Viral moment", subreddit: "r/funny" },
+            { title: "Hot take", subreddit: "r/unpopularopinion" }
+        ];
+        
+        // Create falling post
+        function createFallingPost() {
+            const postData = redditPosts[Math.floor(Math.random() * redditPosts.length)];
+            const colorIndex = Math.floor(Math.random() * colors.post.length);
+            
+            // Post body
+            const geometry = new THREE.BoxGeometry(2, 1.2, 0.3);
+            const material = new THREE.MeshPhongMaterial({ 
+                color: colors.post[colorIndex],
+                emissive: colors.post[colorIndex],
+                emissiveIntensity: 0.2
+            });
+            const post = new THREE.Mesh(geometry, material);
+            
+            // Random x position
+            post.position.x = (Math.random() - 0.5) * 14;
+            post.position.y = 8;
+            post.position.z = 0;
+            
+            // Store post data
+            post.userData = {
+                ...postData,
+                colorIndex: colorIndex,
+                rotationSpeed: (Math.random() - 0.5) * 0.02
+            };
+            
+            scene.add(post);
+            fallingPosts.push(post);
+        }
+        
+        // Particle system
+        class Particle {
+            constructor(position, color) {
+                const geometry = new THREE.BoxGeometry(0.15, 0.15, 0.15);
+                const material = new THREE.MeshBasicMaterial({ color: color });
+                this.mesh = new THREE.Mesh(geometry, material);
+                this.mesh.position.copy(position);
+                
+                this.velocity = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.3,
+                    Math.random() * 0.3,
+                    (Math.random() - 0.5) * 0.3
+                );
+                
+                this.life = 1.0;
+                this.decay = 0.02 + Math.random() * 0.02;
+                
+                scene.add(this.mesh);
+            }
+            
+            update() {
+                this.mesh.position.add(this.velocity);
+                this.velocity.y -= 0.01;
+                this.life -= this.decay;
+                this.mesh.rotation.x += 0.1;
+                this.mesh.rotation.y += 0.1;
+                this.mesh.scale.setScalar(this.life);
+                
+                return this.life > 0;
+            }
+            
+            destroy() {
+                scene.remove(this.mesh);
+            }
+        }
+        
+        function spawnParticles(position, color, count = 15) {
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle(position.clone(), color));
+            }
+        }
+        
+        // Screen shake
+        let shakeIntensity = 0;
+        let shakeDecay = 0.9;
+        
+        function triggerShake(intensity = 0.3) {
+            shakeIntensity = intensity;
+        }
+        
+        // Tone.js audio
+        let synth, catchSound, missSound, levelUpSound;
+        
+        async function initAudio() {
+            await Tone.start();
+            
+            synth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.01, decay: 0.1, sustain: 0.1, release: 0.5 }
+            }).toDestination();
+            synth.volume.value = -10;
+            
+            catchSound = new Tone.Synth({
+                oscillator: { type: "triangle" },
+                envelope: { attack: 0.01, decay: 0.2, sustain: 0, release: 0.2 }
+            }).toDestination();
+            catchSound.volume.value = -15;
+            
+            missSound = new Tone.NoiseSynth({
+                noise: { type: "white" },
+                envelope: { attack: 0.01, decay: 0.3, sustain: 0, release: 0.3 }
+            }).toDestination();
+            missSound.volume.value = -10;
+            
+            levelUpSound = new Tone.Synth({
+                oscillator: { type: "square" },
+                envelope: { attack: 0.01, decay: 0.3, sustain: 0.2, release: 0.3 }
+            }).toDestination();
+            levelUpSound.volume.value = -15;
+        }
+        
+        function playCatchSound() {
+            catchSound.triggerAttackRelease("C5", "16n");
+            setTimeout(() => catchSound.triggerAttackRelease("E5", "16n"), 50);
+        }
+        
+        function playMissSound() {
+            missSound.triggerAttackRelease("8n");
+        }
+        
+        function playLevelUpSound() {
+            levelUpSound.triggerAttackRelease("C4", "8n");
+            setTimeout(() => levelUpSound.triggerAttackRelease("E4", "8n"), 100);
+            setTimeout(() => levelUpSound.triggerAttackRelease("G4", "8n"), 200);
+            setTimeout(() => levelUpSound.triggerAttackRelease("C5", "4n"), 300);
+        }
+        
+        // Input handling
+        const keys = { left: false, right: false };
+        const playerSpeed = 0.25;
+        
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+        });
+        
+        // Touch controls
+        let touchStartX = 0;
+        document.addEventListener('touchstart', (e) => {
+            touchStartX = e.touches[0].clientX;
+        });
+        
+        document.addEventListener('touchmove', (e) => {
+            if (!gameRunning) return;
+            const touchX = e.touches[0].clientX;
+            const diff = touchX - touchStartX;
+            player.position.x += diff * 0.02;
+            player.position.x = Math.max(-7, Math.min(7, player.position.x));
+            touchStartX = touchX;
+        });
+        
+        // UI elements
+        const scoreDisplay = document.getElementById('score-display');
+        const livesDisplay = document.getElementById('lives-display');
+        const levelDisplay = document.getElementById('level-display');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const finalScore = document.getElementById('final-score');
+        const comboDisplay = document.getElementById('combo-display');
+        
+        function updateUI() {
+            scoreDisplay.textContent = `SCORE: ${score}`;
+            livesDisplay.textContent = '❤'.repeat(lives);
+            levelDisplay.textContent = `LEVEL: ${level}`;
+        }
+        
+        function showCombo(count) {
+            if (count > 1) {
+                comboDisplay.textContent = `${count}x COMBO!`;
+                comboDisplay.style.opacity = 1;
+                setTimeout(() => {
+                    comboDisplay.style.opacity = 0;
+                }, 500);
+            }
+        }
+        
+        function gameOver() {
+            gameRunning = false;
+            clearInterval(difficultyTimer);
+            
+            // Show game over screen
+            gameOverScreen.style.display = 'flex';
+            finalScore.textContent = `SCORE: ${score}`;
+        }
+        
+        function resetGame() {
+            score = 0;
+            lives = 3;
+            level = 1;
+            combo = 0;
+            spawnRate = 2000;
+            fallSpeed = 0.03;
+            
+            // Clear falling posts
+            fallingPosts.forEach(post => scene.remove(post));
+            fallingPosts = [];
+            
+            // Clear particles
+            particles.forEach(p => p.destroy());
+            particles = [];
+            
+            // Reset player position
+            player.position.x = 0;
+            
+            // Reset game over screen
+            gameOverScreen.style.display = 'none';
+            
+            updateUI();
+        }
+        
+        // Start game
+        function startGame() {
+            resetGame();
+            gameRunning = true;
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            
+            // Start spawning
+            spawnPost();
+            
+            // Difficulty increase
+            difficultyTimer = setInterval(() => {
+                if (gameRunning && level < 10) {
+                    level++;
+                    spawnRate = Math.max(500, spawnRate - 150);
+                    fallSpeed = Math.min(0.1, fallSpeed + 0.005);
+                    playLevelUpSound();
+                    updateUI();
+                }
+            }, 10000);
+        }
+        
+        // Spawn post with interval
+        function spawnPost() {
+            if (!gameRunning) return;
+            
+            createFallingPost();
+            
+            setTimeout(spawnPost, spawnRate);
+        }
+        
+        // Animation loop
+        let lastTime = 0;
+        function animate(time) {
+            requestAnimationFrame(animate);
+            
+            const delta = time - lastTime;
+            lastTime = time;
+            
+            // Player movement
+            if (keys.left) player.position.x -= playerSpeed;
+            if (keys.right) player.position.x += playerSpeed;
+            player.position.x = Math.max(-7, Math.min(7, player.position.x));
+            
+            // Player animation
+            player.rotation.z = (keys.left ? 0.1 : 0) + (keys.right ? -0.1 : 0);
+            
+            // Screen shake
+            if (shakeIntensity > 0.01) {
+                camera.position.x = (Math.random() - 0.5) * shakeIntensity;
+                camera.position.y = 2 + (Math.random() - 0.5) * shakeIntensity;
+                shakeIntensity *= shakeDecay;
+            } else {
+                camera.position.x = 0;
+                camera.position.y = 2;
+            }
+            
+            // Update falling posts
+            for (let i = fallingPosts.length - 1; i >= 0; i--) {
+                const post = fallingPosts[i];
+                post.position.y -= fallSpeed;
+                post.rotation.y += post.userData.rotationSpeed;
+                
+                // Check collision with player
+                const bounds = {
+                    playerLeft: player.position.x - 1.5,
+                    playerRight: player.position.x + 1.5,
+                    playerTop: player.position.y + 0.5,
+                    playerBottom: player.position.y - 0.5,
+                    postLeft: post.position.x - 1,
+                    postRight: post.position.x + 1,
+                    postTop: post.position.y + 0.6,
+                    postBottom: post.position.y - 0.6
+                };
+                
+                if (bounds.postBottom < bounds.playerTop && 
+                    bounds.postBottom > bounds.playerBottom &&
+                    bounds.postRight > bounds.playerLeft && 
+                    bounds.postLeft < bounds.playerRight) {
+                    
+                    // Caught!
+                    score += 10 * level;
+                    combo++;
+                    if (combo % 5 === 0) {
+                        score += 25;
+                        showCombo(combo);
+                    }
+                    
+                    // Effects
+                    spawnParticles(post.position, colors.post[post.userData.colorIndex]);
+                    triggerShake(0.15);
+                    playCatchSound();
+                    
+                    // Remove post
+                    scene.remove(post);
+                    fallingPosts.splice(i, 1);
+                    
+                    updateUI();
+                    continue;
+                }
+                
+                // Missed - hit ground
+                if (post.position.y < -6) {
+                    lives--;
+                    combo = 0;
+                    triggerShake(0.4);
+                    playMissSound();
+                    
+                    scene.remove(post);
+                    fallingPosts.splice(i, 1);
+                    
+                    updateUI();
+                    
+                    if (lives <= 0) {
+                        gameOver();
+                    }
+                }
+            }
+            
+            // Update particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                if (!particles[i].update()) {
+                    particles[i].destroy();
+                    particles.splice(i, 1);
+                }
+            }
+            
+            // Animate lights
+            pointLight.position.x = Math.sin(time * 0.001) * 5;
+            pointLight2.position.x = Math.cos(time * 0.001) * 5;
+            
+            renderer.render(scene, camera);
+        }
+        
+        // Event listeners
+        document.getElementById('start-btn').addEventListener('click', async () => {
+            await initAudio();
+            startGame();
+        });
+        
+        document.getElementById('restart-btn').addEventListener('click', () => {
+            startGame();
+        });
+        
+        // Window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // Start animation
+        animate(0);
+    </script>
+</body>
+</html>
